@@ -9,8 +9,8 @@ Plain HTML/CSS/JS, so there's no build step. Open `index.html` in a browser to p
 - `Vaishnavi_B.jpg`: profile photo
 - `og-image.png`: preview image shown when the link is shared (LinkedIn, WhatsApp, etc.)
 
-## After deploying
-In `index.html`, change `og:image` and `twitter:image` to the full URL, e.g. `https://YOUR-SITE.vercel.app/og-image.png`.
+## Live site
+https://portfolio-gray-five-61.vercel.app
 
 ## Deploy
 - **Vercel:** import the GitHub repo and deploy with no settings needed.
