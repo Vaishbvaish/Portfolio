@@ -98,93 +98,99 @@ document.getElementById("copyEmail").addEventListener("click", async (e) => {
 
 document.getElementById("year").textContent = new Date().getFullYear();
 
-// ===== Background: aurora glow + neural network + fireworks bursts, shockwaves & shooting stars =====
+// ===== Background: continuous colourful pops (fireworks) until the visitor pauses =====
 const canvas = document.getElementById("signal");
 const ctx = canvas.getContext("2d");
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-let W, H, dpr, small, nodes = [];
-const sparks = [], waves = [], comets = [];
 const PALETTES = [
-  ["#6366f1", "#22d3ee"], ["#8b5cf6", "#ec4899"], ["#14b8a6", "#a3e635"],
-  ["#f59e0b", "#ef4444"], ["#3b82f6", "#a855f7"], ["#06b6d4", "#6366f1"],
+  ["#6366f1", "#22d3ee"], ["#8b5cf6", "#ec4899"], ["#14b8a6", "#84cc16"],
+  ["#f59e0b", "#ef4444"], ["#3b82f6", "#a855f7"], ["#06b6d4", "#6366f1"], ["#ec4899", "#f97316"],
 ];
 const rand = (a, b) => a + Math.random() * (b - a);
 function hexToRgb(h) {
-  h = h.replace("#", "");
-  if (h.length === 3) h = h.split("").map((c) => c + c).join("");
-  const n = parseInt(h, 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  const n = parseInt(h.replace("#", ""), 16);
+  return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
 }
+const PAL_RGB = PALETTES.map((p) => p.map(hexToRgb));
+
+let W, H, dpr, small;
 function size() {
   dpr = Math.min(window.devicePixelRatio || 1, 1.5);
   W = innerWidth; H = innerHeight; small = W < 760;
   canvas.width = W * dpr; canvas.height = H * dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const count = Math.round(Math.min(small ? 38 : 80, (W * H) / 17000));
-  nodes = Array.from({ length: count }, () => ({
-    x: rand(0, W), y: rand(0, H), bx: rand(-0.25, 0.25), by: rand(-0.25, 0.25),
-    vx: 0, vy: 0, r: rand(1.3, 2.8), ph: rand(0, 6.28),
-  }));
 }
 size();
 
-const mouse = { x: -9999, y: -9999, active: false };
-let trailTick = 0;
+const sparks = [], waves = [];
+// Everything is time based (milliseconds / pixels per second) so it looks the same on every screen
+function burst(x, y, power = 1) {
+  const pal = PAL_RGB[Math.floor(Math.random() * PAL_RGB.length)];
+  const now = performance.now();
+  const n = Math.round((small ? 36 : 64) * power);
+  for (let i = 0; i < n; i++) {
+    const ang = (i / n) * Math.PI * 2 + rand(-0.12, 0.12);
+    const sp = rand(70, 260) * power;
+    sparks.push({ x, y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp,
+      born: now, dur: rand(1700, 2700), c: pal[i % 2], w: rand(1.6, 3) });
+  }
+  waves.push({ x, y, born: now, dur: 1500, max: (small ? 150 : 230) * power, c: pal[0] });
+  if (sparks.length > 1600) sparks.splice(0, sparks.length - 1600);
+}
+
+// Pick a spot the visitor can actually see (not hidden behind a card or heading)
+const COVER = ".card, .hero-card, .nav, h1, h2, .lead, .hero-bio";
+function findSpot() {
+  let first = null;
+  for (let k = 0; k < 10; k++) {
+    const x = rand(W * 0.05, W * 0.95), y = rand(H * 0.12, H * 0.93);
+    const el = document.elementFromPoint(x, y);
+    if (!el || !el.closest(COVER)) return { x, y };
+    first = first || { x, y };
+  }
+  return first;
+}
+function prune() {
+  const now = performance.now();
+  for (let i = sparks.length - 1; i >= 0; i--) if (now - sparks[i].born > sparks[i].dur) sparks.splice(i, 1);
+  for (let i = waves.length - 1; i >= 0; i--) if (now - waves[i].born > waves[i].dur) waves.splice(i, 1);
+}
+function autoPop() {
+  prune();
+  const s = findSpot();
+  burst(s.x, s.y, rand(0.75, 1.15));
+}
+
+// Click / tap anywhere for a bigger pop
+addEventListener("pointerdown", (e) => {
+  if (paused || e.target.closest("#motionToggle")) return;
+  burst(e.clientX, e.clientY, 1.35);
+});
+
+const mouse = { x: 0, y: 0, active: false };
 addEventListener("pointermove", (e) => {
   if (e.pointerType !== "mouse") return;
   mouse.x = e.clientX; mouse.y = e.clientY; mouse.active = true;
-  if (!paused && ++trailTick % 2 === 0) {
-    const pal = PALETTES[(trailTick / 2) % PALETTES.length | 0];
-    sparks.push({ x: mouse.x, y: mouse.y, px: mouse.x, py: mouse.y, vx: rand(-0.6, 0.6), vy: rand(-0.6, 0.6),
-      life: 0, max: rand(28, 45), c: hexToRgb(pal[Math.random() < 0.5 ? 0 : 1]), s: rand(1, 2), g: 0.01 });
-  }
 });
 document.documentElement.addEventListener("pointerleave", () => { mouse.active = false; });
-
-// A burst: sparks flying out + a shockwave ring that pushes the network away
-function burst(x, y, power = 1) {
-  const pal = PALETTES[Math.floor(Math.random() * PALETTES.length)];
-  const n = Math.round((small ? 34 : 60) * power);
-  for (let i = 0; i < n; i++) {
-    const ang = (i / n) * Math.PI * 2 + rand(-0.15, 0.15);
-    const sp = rand(1.5, 5.5) * (0.7 + power * 0.4);
-    sparks.push({ x, y, px: x, py: y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp,
-      life: 0, max: rand(60, 100), c: hexToRgb(pal[i % 2]), s: rand(1.4, 2.8), g: 0.03 });
-  }
-  waves.push({ x, y, t0: performance.now(), c: hexToRgb(pal[0]), max: (small ? 160 : 260) * power });
-  if (sparks.length > 1400) sparks.splice(0, sparks.length - 1400);
-}
-addEventListener("pointerdown", (e) => { if (!paused) burst(e.clientX, e.clientY, 1.4); });
-
-// Pick a visible spot for a blast: an empty area on the current screen, not hidden behind a card
-const COVER = ".card, .hero-card, .nav, .t-card, h1, h2, .lead, .hero-bio";
-function findSpot() {
-  let best = null;
-  for (let k = 0; k < 10; k++) {
-    const x = rand(W * 0.04, W * 0.96), y = rand(H * 0.12, H * 0.94);
-    const el = document.elementFromPoint(x, y);
-    if (!el || !el.closest(COVER)) return { x, y };
-    best = best || { x, y };
-  }
-  return best;
-}
-let nextBurst = performance.now() + 600, nextComet = performance.now() + 3000;
-function spawnComet() {
-  const fromLeft = Math.random() < 0.5;
-  const pal = PALETTES[Math.floor(Math.random() * PALETTES.length)];
-  comets.push({ x: fromLeft ? rand(-100, W * 0.4) : rand(W * 0.6, W + 100), y: rand(-80, H * 0.25),
-    vx: (fromLeft ? 1 : -1) * rand(7, 11), vy: rand(3, 5.5), life: 0, c: hexToRgb(pal[1]) });
-}
-
-const aurora = document.querySelector(".aurora");
 const spot = document.querySelector(".bg-spot");
-let ax = 0, ay = 0, spotX = innerWidth * 0.7, spotY = innerHeight * 0.3;
+let spotX = innerWidth * 0.7, spotY = innerHeight * 0.3;
 
-// ===== Pause / play background motion (remembered) =====
+// ===== Pause / play =====
 const motionBtn = document.getElementById("motionToggle");
-let paused = false; // always start with the animation playing
+let paused = false;            // always starts playing
+let raf = 0, last = 0, popTimer = 0;
 localStorage.removeItem("motion");
-let raf = 0;
+
+function schedulePops() {
+  clearTimeout(popTimer);
+  const tick = () => {
+    if (paused) return;
+    if (!document.hidden) autoPop();
+    popTimer = setTimeout(tick, small ? rand(750, 1150) : rand(420, 720));
+  };
+  tick();
+}
 function setPaused(p) {
   paused = p;
   root.classList.toggle("motion-paused", p);
@@ -192,143 +198,82 @@ function setPaused(p) {
   motionBtn.title = p ? "Play background animation" : "Pause background animation";
   motionBtn.setAttribute("aria-label", motionBtn.title);
   cancelAnimationFrame(raf);
-  lastFrame = 0;
-  if (p) draw(performance.now(), true); else raf = requestAnimationFrame(loop);
+  clearTimeout(popTimer);
+  if (p) {
+    pausedAt = performance.now();
+    render(pausedAt);                 // keep the frozen frame on screen
+  } else {
+    if (pausedAt) {                   // resume exactly where it stopped
+      const gap = performance.now() - pausedAt;
+      sparks.forEach((s) => (s.born += gap));
+      waves.forEach((w) => (w.born += gap));
+      pausedAt = 0;
+    }
+    last = 0;
+    raf = requestAnimationFrame(loop);
+    schedulePops();
+  }
 }
-motionBtn.addEventListener("click", (e) => {
-  e.stopPropagation();
-  setPaused(!paused);
-});
-function loop(t) { draw(t); raf = requestAnimationFrame(loop); }
+let pausedAt = 0;
+motionBtn.addEventListener("click", () => setPaused(!paused));
 
-let lastFrame = 0, c1, c2, dark;
-function readColors() {
-  const css = getComputedStyle(root);
-  c1 = hexToRgb(css.getPropertyValue("--accent").trim());
-  c2 = hexToRgb(css.getPropertyValue("--accent-2").trim());
-  dark = root.dataset.theme === "dark";
+function loop(t) {
+  const dt = last ? Math.min((t - last) / 1000, 0.05) : 0.016;
+  last = t;
+  update(dt);
+  render(performance.now());
+  raf = requestAnimationFrame(loop);
 }
-readColors();
-function draw(t, still = false) {
-  // dt: 1 = one frame at 60fps, so motion looks the same on 60Hz and 144Hz screens
-  const dt = lastFrame ? Math.min((t - lastFrame) / 16.67, 3) : 1;
-  lastFrame = t;
-  const k = dt * 0.5; // slow-motion: pops bloom and fade over ~2-3 seconds
+
+function update(dt) {
+  const drag = Math.pow(0.28, dt);   // sparks slow down smoothly
+  for (const s of sparks) {
+    s.vx *= drag; s.vy = s.vy * drag + 38 * dt; // gentle gravity
+    s.x += s.vx * dt; s.y += s.vy * dt;
+  }
   nav.classList.toggle("scrolled", scrollY > 10);
+  if (spot) {
+    spotX += ((mouse.active ? mouse.x : W * 0.7) - spotX) * 0.08;
+    spotY += ((mouse.active ? mouse.y : H * 0.3) - spotY) * 0.08;
+    spot.style.transform = `translate3d(${spotX - 350}px, ${spotY - 350}px, 0)`;
+  }
+}
+
+function render(now) {
   ctx.clearRect(0, 0, W, H);
-  const now = performance.now();
-  const LINK = Math.min(150, W / 7);
-
-  if (!still) {
-    // automatic fireworks + shooting stars
-    // continuous colourful pops: a new one every ~0.4-0.7s, so several are always on screen
-    if (now > nextBurst) {
-      const a = findSpot(); burst(a.x, a.y, rand(0.7, 1.15));
-      nextBurst = now + (small ? rand(800, 1200) : rand(450, 800));
-    }
-    if (now > nextComet) { spawnComet(); nextComet = now + rand(4000, 8000); }
-
-    // shockwaves push the network outward
-    for (const w of waves) {
-      const age = (now - w.t0) / 1500, R = age * w.max;
-      for (const p of nodes) {
-        const dx = p.x - w.x, dy = p.y - w.y, d = Math.hypot(dx, dy) || 1;
-        if (Math.abs(d - R) < 40 && age < 1) { p.vx += (dx / d) * 1.1; p.vy += (dy / d) * 1.1; }
-      }
-    }
-    for (const p of nodes) {
-      if (mouse.active) {
-        const dx = p.x - mouse.x, dy = p.y - mouse.y, d = Math.hypot(dx, dy);
-        if (d < 120 && d > 1) { p.vx += (dx / d) * 0.25; p.vy += (dy / d) * 0.25; } // gently repelled by cursor
-      }
-      p.vx *= Math.pow(0.94, dt); p.vy *= Math.pow(0.94, dt);
-      p.x += (p.bx + p.vx) * dt; p.y += (p.by + p.vy) * dt;
-      if (p.x < -30) p.x = W + 30; if (p.x > W + 30) p.x = -30;
-      if (p.y < -30) p.y = H + 30; if (p.y > H + 30) p.y = -30;
-    }
-  }
-
-  // network lines
-  ctx.lineWidth = 1;
-  for (let i = 0; i < nodes.length; i++) {
-    const a = nodes[i];
-    for (let j = i + 1; j < nodes.length; j++) {
-      const b = nodes[j], d = Math.hypot(a.x - b.x, a.y - b.y);
-      if (d < LINK) {
-        const o = (1 - d / LINK) * (dark ? 0.35 : 0.3);
-        ctx.strokeStyle = `rgba(${(i + j) % 2 ? c1 : c2},${o.toFixed(3)})`;
-        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-      }
-    }
-  }
-  nodes.forEach((p, i) => {
-    const pulse = 0.6 + 0.4 * Math.sin(t / 1300 + p.ph);
-    ctx.fillStyle = `rgba(${i % 2 ? c1 : c2},${0.35 + pulse * 0.4})`;
-    ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (0.8 + pulse * 0.4), 0, 6.283); ctx.fill();
-  });
-
+  const dark = root.dataset.theme === "dark";
   if (dark) ctx.globalCompositeOperation = "lighter";
 
-  // shockwave rings
+  // shockwave rings + soft flash
   for (let i = waves.length - 1; i >= 0; i--) {
-    const w = waves[i], age = (now - w.t0) / 1500;
-    if (age >= 1) { waves.splice(i, 1); continue; }
-    const R = age * w.max, o = (1 - age) * (dark ? 0.5 : 0.35);
-    ctx.strokeStyle = `rgba(${w.c},${o})`; ctx.lineWidth = 2.5 * (1 - age) + 0.5;
+    const w = waves[i], age = (now - w.born) / w.dur;
+    if (age >= 1) { if (!paused) waves.splice(i, 1); continue; }
+    const R = Math.max(1, (1 - Math.pow(1 - age, 3)) * w.max), o = (1 - age) * (dark ? 0.5 : 0.4);
+    ctx.strokeStyle = `rgba(${w.c},${o.toFixed(3)})`; ctx.lineWidth = 2.5 * (1 - age) + 0.5;
     ctx.beginPath(); ctx.arc(w.x, w.y, R, 0, 6.283); ctx.stroke();
-    const flash = ctx.createRadialGradient(w.x, w.y, 0, w.x, w.y, R * 0.6 + 1);
-    flash.addColorStop(0, `rgba(${w.c},${o * 0.5})`); flash.addColorStop(1, `rgba(${w.c},0)`);
-    ctx.fillStyle = flash; ctx.beginPath(); ctx.arc(w.x, w.y, R * 0.6 + 1, 0, 6.283); ctx.fill();
+    const g = ctx.createRadialGradient(w.x, w.y, 0, w.x, w.y, R * 0.55 + 1);
+    g.addColorStop(0, `rgba(${w.c},${(o * 0.45).toFixed(3)})`); g.addColorStop(1, `rgba(${w.c},0)`);
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(w.x, w.y, R * 0.55 + 1, 0, 6.283); ctx.fill();
   }
 
-  // sparks (drawn as short streaks so they look like they're flying)
+  // sparks drawn as short streaks pointing the way they fly
   ctx.lineCap = "round";
   for (let i = sparks.length - 1; i >= 0; i--) {
-    const s = sparks[i];
-    if (!still) {
-      s.px = s.x; s.py = s.y;
-      const f = Math.pow(0.97, k);
-      s.vx *= f; s.vy = s.vy * f + s.g * k;
-      s.x += s.vx * k; s.y += s.vy * k; s.life += k;
-    }
-    if (s.life > s.max) { sparks.splice(i, 1); continue; }
-    const o = Math.pow(1 - s.life / s.max, 0.8) * (dark ? 0.95 : 0.85);
-    ctx.strokeStyle = `rgba(${s.c},${o})`; ctx.lineWidth = s.s;
-    ctx.beginPath(); ctx.moveTo(s.x - s.vx * 3, s.y - s.vy * 3); ctx.lineTo(s.x, s.y); ctx.stroke();
-  }
-
-  // shooting stars
-  for (let i = comets.length - 1; i >= 0; i--) {
-    const c = comets[i];
-    if (!still) { c.x += c.vx * dt; c.y += c.vy * dt; c.life += dt; }
-    if (c.life > 160 || c.y > H + 100 || c.x < -200 || c.x > W + 200) { comets.splice(i, 1); continue; }
-    const tx = c.x - c.vx * 14, ty = c.y - c.vy * 14;
-    const g = ctx.createLinearGradient(tx, ty, c.x, c.y);
-    g.addColorStop(0, `rgba(${c.c},0)`); g.addColorStop(1, `rgba(${c.c},${dark ? 0.9 : 0.7})`);
-    ctx.strokeStyle = g; ctx.lineWidth = 2.2;
-    ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(c.x, c.y); ctx.stroke();
-    ctx.fillStyle = `rgba(${c.c},${dark ? 1 : 0.85})`;
-    ctx.beginPath(); ctx.arc(c.x, c.y, 2.4, 0, 6.283); ctx.fill();
+    const s = sparks[i], age = (now - s.born) / s.dur;
+    if (age >= 1) { if (!paused) sparks.splice(i, 1); continue; }
+    const o = Math.pow(1 - age, 0.75) * (dark ? 0.95 : 0.85);
+    const tail = 0.06;                // streak length = 60ms of travel
+    ctx.strokeStyle = `rgba(${s.c},${o.toFixed(3)})`; ctx.lineWidth = s.w;
+    ctx.beginPath(); ctx.moveTo(s.x - s.vx * tail, s.y - s.vy * tail); ctx.lineTo(s.x, s.y); ctx.stroke();
   }
   ctx.globalCompositeOperation = "source-over";
-
-  if (!still) {
-    // aurora parallax + soft cursor glow
-    const tx = mouse.active ? (mouse.x / W - 0.5) * 40 : 0;
-    const ty = (mouse.active ? (mouse.y / H - 0.5) * 40 : 0) - Math.sin(scrollY / 900) * 60;
-    ax += (tx - ax) * 0.04; ay += (ty - ay) * 0.04;
-    if (spot) {
-      spotX += ((mouse.active ? mouse.x : W * 0.7) - spotX) * 0.08;
-      spotY += ((mouse.active ? mouse.y : H * 0.3) - spotY) * 0.08;
-      spot.style.transform = `translate3d(${spotX - 350}px, ${spotY - 350}px, 0)`;
-    }
-  }
 }
-// keep the still frame in sync while paused
-addEventListener("resize", () => { size(); if (paused) draw(performance.now(), true); });
-document.getElementById("themeToggle").addEventListener("click", () => { setTimeout(() => { readColors(); if (paused) draw(performance.now(), true); }, 0); });
-document.addEventListener("visibilitychange", () => { if (!document.hidden) { nextBurst = performance.now() + 800; } });
-setPaused(paused);
+
+addEventListener("resize", () => { size(); if (paused) render(pausedAt); });
+document.getElementById("themeToggle").addEventListener("click", () => { if (paused) setTimeout(() => render(pausedAt), 0); });
+// a few pops straight away so the page is never empty
+for (let i = 0; i < 3; i++) setTimeout(() => !paused && autoPop(), i * 180);
+setPaused(false);
 
 // ===== Interactive cursor, card spotlight, magnetic buttons (mouse devices only) =====
 const finePointer = matchMedia("(hover: hover) and (pointer: fine)").matches;
