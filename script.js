@@ -116,7 +116,7 @@ function hexToRgb(h) {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 function size() {
-  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  dpr = Math.min(window.devicePixelRatio || 1, 1.5);
   W = innerWidth; H = innerHeight; small = W < 760;
   canvas.width = W * dpr; canvas.height = H * dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -192,6 +192,7 @@ function setPaused(p) {
   motionBtn.title = p ? "Play background animation" : "Pause background animation";
   motionBtn.setAttribute("aria-label", motionBtn.title);
   cancelAnimationFrame(raf);
+  lastFrame = 0;
   if (p) draw(performance.now(), true); else raf = requestAnimationFrame(loop);
 }
 motionBtn.addEventListener("click", (e) => {
@@ -200,13 +201,21 @@ motionBtn.addEventListener("click", (e) => {
 });
 function loop(t) { draw(t); raf = requestAnimationFrame(loop); }
 
+let lastFrame = 0, c1, c2, dark;
+function readColors() {
+  const css = getComputedStyle(root);
+  c1 = hexToRgb(css.getPropertyValue("--accent").trim());
+  c2 = hexToRgb(css.getPropertyValue("--accent-2").trim());
+  dark = root.dataset.theme === "dark";
+}
+readColors();
 function draw(t, still = false) {
+  // dt: 1 = one frame at 60fps, so motion looks the same on 60Hz and 144Hz screens
+  const dt = lastFrame ? Math.min((t - lastFrame) / 16.67, 3) : 1;
+  lastFrame = t;
+  const k = dt * 0.5; // slow-motion: pops bloom and fade over ~2-3 seconds
   nav.classList.toggle("scrolled", scrollY > 10);
   ctx.clearRect(0, 0, W, H);
-  const css = getComputedStyle(root);
-  const c1 = hexToRgb(css.getPropertyValue("--accent").trim());
-  const c2 = hexToRgb(css.getPropertyValue("--accent-2").trim());
-  const dark = root.dataset.theme === "dark";
   const now = performance.now();
   const LINK = Math.min(150, W / 7);
 
@@ -215,13 +224,13 @@ function draw(t, still = false) {
     // continuous colourful pops: a new one every ~0.4-0.7s, so several are always on screen
     if (now > nextBurst) {
       const a = findSpot(); burst(a.x, a.y, rand(0.7, 1.15));
-      nextBurst = now + (small ? rand(650, 1000) : rand(380, 700));
+      nextBurst = now + (small ? rand(800, 1200) : rand(450, 800));
     }
     if (now > nextComet) { spawnComet(); nextComet = now + rand(4000, 8000); }
 
     // shockwaves push the network outward
     for (const w of waves) {
-      const age = (now - w.t0) / 900, R = age * w.max;
+      const age = (now - w.t0) / 1500, R = age * w.max;
       for (const p of nodes) {
         const dx = p.x - w.x, dy = p.y - w.y, d = Math.hypot(dx, dy) || 1;
         if (Math.abs(d - R) < 40 && age < 1) { p.vx += (dx / d) * 1.1; p.vy += (dy / d) * 1.1; }
@@ -232,8 +241,8 @@ function draw(t, still = false) {
         const dx = p.x - mouse.x, dy = p.y - mouse.y, d = Math.hypot(dx, dy);
         if (d < 120 && d > 1) { p.vx += (dx / d) * 0.25; p.vy += (dy / d) * 0.25; } // gently repelled by cursor
       }
-      p.vx *= 0.94; p.vy *= 0.94;
-      p.x += p.bx + p.vx; p.y += p.by + p.vy;
+      p.vx *= Math.pow(0.94, dt); p.vy *= Math.pow(0.94, dt);
+      p.x += (p.bx + p.vx) * dt; p.y += (p.by + p.vy) * dt;
       if (p.x < -30) p.x = W + 30; if (p.x > W + 30) p.x = -30;
       if (p.y < -30) p.y = H + 30; if (p.y > H + 30) p.y = -30;
     }
@@ -247,9 +256,7 @@ function draw(t, still = false) {
       const b = nodes[j], d = Math.hypot(a.x - b.x, a.y - b.y);
       if (d < LINK) {
         const o = (1 - d / LINK) * (dark ? 0.35 : 0.3);
-        const g = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
-        g.addColorStop(0, `rgba(${c1},${o})`); g.addColorStop(1, `rgba(${c2},${o})`);
-        ctx.strokeStyle = g;
+        ctx.strokeStyle = `rgba(${(i + j) % 2 ? c1 : c2},${o.toFixed(3)})`;
         ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
       }
     }
@@ -264,7 +271,7 @@ function draw(t, still = false) {
 
   // shockwave rings
   for (let i = waves.length - 1; i >= 0; i--) {
-    const w = waves[i], age = (now - w.t0) / 900;
+    const w = waves[i], age = (now - w.t0) / 1500;
     if (age >= 1) { waves.splice(i, 1); continue; }
     const R = age * w.max, o = (1 - age) * (dark ? 0.5 : 0.35);
     ctx.strokeStyle = `rgba(${w.c},${o})`; ctx.lineWidth = 2.5 * (1 - age) + 0.5;
@@ -280,19 +287,20 @@ function draw(t, still = false) {
     const s = sparks[i];
     if (!still) {
       s.px = s.x; s.py = s.y;
-      s.vx *= 0.97; s.vy = s.vy * 0.97 + s.g;
-      s.x += s.vx; s.y += s.vy; s.life++;
+      const f = Math.pow(0.97, k);
+      s.vx *= f; s.vy = s.vy * f + s.g * k;
+      s.x += s.vx * k; s.y += s.vy * k; s.life += k;
     }
     if (s.life > s.max) { sparks.splice(i, 1); continue; }
-    const o = Math.pow(1 - s.life / s.max, 1.3) * (dark ? 0.95 : 0.8);
+    const o = Math.pow(1 - s.life / s.max, 0.8) * (dark ? 0.95 : 0.85);
     ctx.strokeStyle = `rgba(${s.c},${o})`; ctx.lineWidth = s.s;
-    ctx.beginPath(); ctx.moveTo(s.px - s.vx * 2, s.py - s.vy * 2); ctx.lineTo(s.x, s.y); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(s.x - s.vx * 3, s.y - s.vy * 3); ctx.lineTo(s.x, s.y); ctx.stroke();
   }
 
   // shooting stars
   for (let i = comets.length - 1; i >= 0; i--) {
     const c = comets[i];
-    if (!still) { c.x += c.vx; c.y += c.vy; c.life++; }
+    if (!still) { c.x += c.vx * dt; c.y += c.vy * dt; c.life += dt; }
     if (c.life > 160 || c.y > H + 100 || c.x < -200 || c.x > W + 200) { comets.splice(i, 1); continue; }
     const tx = c.x - c.vx * 14, ty = c.y - c.vy * 14;
     const g = ctx.createLinearGradient(tx, ty, c.x, c.y);
@@ -309,7 +317,6 @@ function draw(t, still = false) {
     const tx = mouse.active ? (mouse.x / W - 0.5) * 40 : 0;
     const ty = (mouse.active ? (mouse.y / H - 0.5) * 40 : 0) - Math.sin(scrollY / 900) * 60;
     ax += (tx - ax) * 0.04; ay += (ty - ay) * 0.04;
-    if (aurora) aurora.style.transform = `translate3d(${ax}px, ${ay}px, 0)`;
     if (spot) {
       spotX += ((mouse.active ? mouse.x : W * 0.7) - spotX) * 0.08;
       spotY += ((mouse.active ? mouse.y : H * 0.3) - spotY) * 0.08;
@@ -319,7 +326,7 @@ function draw(t, still = false) {
 }
 // keep the still frame in sync while paused
 addEventListener("resize", () => { size(); if (paused) draw(performance.now(), true); });
-document.getElementById("themeToggle").addEventListener("click", () => { if (paused) setTimeout(() => draw(performance.now(), true), 0); });
+document.getElementById("themeToggle").addEventListener("click", () => { setTimeout(() => { readColors(); if (paused) draw(performance.now(), true); }, 0); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { nextBurst = performance.now() + 800; } });
 setPaused(paused);
 
