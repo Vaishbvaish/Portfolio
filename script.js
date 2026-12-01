@@ -156,7 +156,19 @@ function burst(x, y, power = 1) {
 }
 addEventListener("pointerdown", (e) => { if (!paused) burst(e.clientX, e.clientY, 1.4); });
 
-let nextBurst = performance.now() + 1200, nextComet = performance.now() + 3000;
+// Pick a visible spot for a blast: an empty area on the current screen, not hidden behind a card
+const COVER = ".card, .hero-card, .nav, .t-card, h1, h2, .lead, .hero-bio";
+function findSpot() {
+  let best = null;
+  for (let k = 0; k < 10; k++) {
+    const x = rand(W * 0.04, W * 0.96), y = rand(H * 0.12, H * 0.94);
+    const el = document.elementFromPoint(x, y);
+    if (!el || !el.closest(COVER)) return { x, y };
+    best = best || { x, y };
+  }
+  return best;
+}
+let nextBurst = performance.now() + 600, nextComet = performance.now() + 3000;
 function spawnComet() {
   const fromLeft = Math.random() < 0.5;
   const pal = PALETTES[Math.floor(Math.random() * PALETTES.length)];
@@ -201,8 +213,9 @@ function draw(t, still = false) {
   if (!still) {
     // automatic fireworks + shooting stars
     if (now > nextBurst) {
-      burst(rand(W * 0.06, W * 0.94), rand(H * 0.1, H * 0.9), rand(0.7, 1.1));
-      nextBurst = now + rand(1800, 3600);
+      const a = findSpot(); burst(a.x, a.y, rand(0.8, 1.2));
+      if (Math.random() < 0.3) { const b = findSpot(); setTimeout(() => !paused && burst(b.x, b.y, rand(0.6, 0.9)), 250); }
+      nextBurst = now + rand(900, 1900);
     }
     if (now > nextComet) { spawnComet(); nextComet = now + rand(4000, 8000); }
 

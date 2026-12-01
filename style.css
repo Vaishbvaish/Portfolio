@@ -436,3 +436,10 @@ main, .footer { position: relative; z-index: 1; }
   html:not(.motion-paused) .aurora .b3 { animation: float3 34s ease-in-out infinite alternate !important; }
   html:not(.motion-paused) .aurora .b4 { animation: float2 38s ease-in-out infinite alternate-reverse !important; }
 }
+
+/* Frosted-glass cards so the background blasts glow through on every screen */
+.card, .hero-card, .step {
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
+}
+[data-theme="dark"] .card, [data-theme="dark"] .hero-card { background: color-mix(in srgb, var(--surface) 82%, transparent); }
+.hero-stats div { background: color-mix(in srgb, var(--bg) 70%, transparent); }
