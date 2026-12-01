@@ -428,3 +428,11 @@ main, .footer { position: relative; z-index: 1; }
 .motion-paused .aurora span { animation-play-state: paused; }
 .motion-paused .dot { animation: none; }
 .motion-paused #motionToggle { border-color: var(--accent); color: var(--accent); }
+
+/* Keep the background glow moving even when the system asks for reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  html:not(.motion-paused) .aurora .b1 { animation: float1 26s ease-in-out infinite alternate !important; }
+  html:not(.motion-paused) .aurora .b2 { animation: float2 30s ease-in-out infinite alternate !important; }
+  html:not(.motion-paused) .aurora .b3 { animation: float3 34s ease-in-out infinite alternate !important; }
+  html:not(.motion-paused) .aurora .b4 { animation: float2 38s ease-in-out infinite alternate-reverse !important; }
+}

@@ -170,8 +170,8 @@ let ax = 0, ay = 0, spotX = innerWidth * 0.7, spotY = innerHeight * 0.3;
 
 // ===== Pause / play background motion (remembered) =====
 const motionBtn = document.getElementById("motionToggle");
-const savedMotion = localStorage.getItem("motion");
-let paused = savedMotion === "off" || (reduce && savedMotion !== "on");
+let paused = false; // always start with the animation playing
+localStorage.removeItem("motion");
 let raf = 0;
 function setPaused(p) {
   paused = p;
@@ -185,7 +185,6 @@ function setPaused(p) {
 motionBtn.addEventListener("click", (e) => {
   e.stopPropagation();
   setPaused(!paused);
-  localStorage.setItem("motion", paused ? "off" : "on");
 });
 function loop(t) { draw(t); raf = requestAnimationFrame(loop); }
 
