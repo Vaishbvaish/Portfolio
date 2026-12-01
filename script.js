@@ -102,9 +102,15 @@ document.getElementById("year").textContent = new Date().getFullYear();
 const canvas = document.getElementById("signal");
 const ctx = canvas.getContext("2d");
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+// Each pop mixes 4-5 bright colours
 const PALETTES = [
-  ["#6366f1", "#22d3ee"], ["#8b5cf6", "#ec4899"], ["#14b8a6", "#84cc16"],
-  ["#f59e0b", "#ef4444"], ["#3b82f6", "#a855f7"], ["#06b6d4", "#6366f1"], ["#ec4899", "#f97316"],
+  ["#ff2d75", "#ff9f1c", "#ffe14d", "#2dd4bf", "#6366f1"],   // rainbow
+  ["#ec4899", "#a855f7", "#6366f1", "#22d3ee"],              // candy
+  ["#f43f5e", "#f97316", "#facc15", "#fb7185"],              // sunset
+  ["#22d3ee", "#3b82f6", "#a855f7", "#e879f9", "#ffffff"],   // galaxy
+  ["#84cc16", "#22c55e", "#14b8a6", "#06b6d4", "#facc15"],   // tropical
+  ["#ff4d6d", "#c026d3", "#7c3aed", "#2563eb", "#06b6d4"],   // neon
+  ["#fb923c", "#f472b6", "#c084fc", "#60a5fa", "#34d399"],   // pastel pop
 ];
 const rand = (a, b) => a + Math.random() * (b - a);
 function hexToRgb(h) {
@@ -130,16 +136,23 @@ function burst(x, y, power = 1) {
   const n = Math.round((small ? 36 : 64) * power);
   for (let i = 0; i < n; i++) {
     const ang = (i / n) * Math.PI * 2 + rand(-0.12, 0.12);
-    const sp = rand(70, 260) * power;
+    const sp = rand(90, 330) * power;
     sparks.push({ x, y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp,
-      born: now, dur: rand(1700, 2700), c: pal[i % 2], w: rand(1.6, 3) });
+      born: now, dur: rand(1700, 2700), c: pal[Math.floor(Math.random() * pal.length)], w: rand(1.8, 3.2),
+      tw: rand(0, 6.28) });
   }
-  waves.push({ x, y, born: now, dur: 1500, max: (small ? 150 : 230) * power, c: pal[0] });
-  if (sparks.length > 1600) sparks.splice(0, sparks.length - 1600);
+  // inner glitter: small slow sparks in other colours
+  for (let i = 0; i < n * 0.4; i++) {
+    const ang = rand(0, 6.283), sp = rand(20, 90) * power;
+    sparks.push({ x, y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp,
+      born: now, dur: rand(1400, 2200), c: pal[i % pal.length], w: rand(1.2, 2), tw: rand(0, 6.28) });
+  }
+  waves.push({ x, y, born: now, dur: 1500, max: (small ? 150 : 230) * power, c: pal[0], c2: pal[pal.length - 1] });
+  if (sparks.length > 2200) sparks.splice(0, sparks.length - 2200);
 }
 
 // Pick a spot the visitor can actually see (not hidden behind a card or heading)
-const COVER = ".card, .hero-card, .nav, h1, h2, .lead, .hero-bio";
+const COVER = ".card, .hero-card, .nav, h1, h2, h3, p, a, button, li, .tags";
 function findSpot() {
   let first = null;
   for (let k = 0; k < 10; k++) {
@@ -251,8 +264,11 @@ function render(now) {
     const R = Math.max(1, (1 - Math.pow(1 - age, 3)) * w.max), o = (1 - age) * (dark ? 0.5 : 0.4);
     ctx.strokeStyle = `rgba(${w.c},${o.toFixed(3)})`; ctx.lineWidth = 2.5 * (1 - age) + 0.5;
     ctx.beginPath(); ctx.arc(w.x, w.y, R, 0, 6.283); ctx.stroke();
+    ctx.strokeStyle = `rgba(${w.c2},${(o * 0.8).toFixed(3)})`; ctx.lineWidth = 1.5 * (1 - age) + 0.5;
+    ctx.beginPath(); ctx.arc(w.x, w.y, R * 0.72, 0, 6.283); ctx.stroke();
     const g = ctx.createRadialGradient(w.x, w.y, 0, w.x, w.y, R * 0.55 + 1);
-    g.addColorStop(0, `rgba(${w.c},${(o * 0.45).toFixed(3)})`); g.addColorStop(1, `rgba(${w.c},0)`);
+    g.addColorStop(0, `rgba(255,255,255,${(o * 0.5).toFixed(3)})`);
+    g.addColorStop(0.35, `rgba(${w.c2},${(o * 0.4).toFixed(3)})`); g.addColorStop(1, `rgba(${w.c},0)`);
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(w.x, w.y, R * 0.55 + 1, 0, 6.283); ctx.fill();
   }
 
@@ -261,10 +277,16 @@ function render(now) {
   for (let i = sparks.length - 1; i >= 0; i--) {
     const s = sparks[i], age = (now - s.born) / s.dur;
     if (age >= 1) { if (!paused) sparks.splice(i, 1); continue; }
-    const o = Math.pow(1 - age, 0.75) * (dark ? 0.95 : 0.85);
+    const twinkle = age > 0.45 ? 0.55 + 0.45 * Math.sin(now / 60 + s.tw) : 1;
+    const o = Math.pow(1 - age, 0.75) * (dark ? 1 : 0.95) * twinkle;
     const tail = 0.06;                // streak length = 60ms of travel
+    const x0 = s.x - s.vx * tail, y0 = s.y - s.vy * tail;
+    // soft colour halo
+    ctx.strokeStyle = `rgba(${s.c},${(o * 0.25).toFixed(3)})`; ctx.lineWidth = s.w * 3.2;
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(s.x, s.y); ctx.stroke();
+    // bright core
     ctx.strokeStyle = `rgba(${s.c},${o.toFixed(3)})`; ctx.lineWidth = s.w;
-    ctx.beginPath(); ctx.moveTo(s.x - s.vx * tail, s.y - s.vy * tail); ctx.lineTo(s.x, s.y); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(s.x, s.y); ctx.stroke();
   }
   ctx.globalCompositeOperation = "source-over";
 }
