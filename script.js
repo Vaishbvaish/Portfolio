@@ -149,10 +149,10 @@ function burst(x, y, power = 1) {
     const ang = (i / n) * Math.PI * 2 + rand(-0.15, 0.15);
     const sp = rand(1.5, 5.5) * (0.7 + power * 0.4);
     sparks.push({ x, y, px: x, py: y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp,
-      life: 0, max: rand(45, 80), c: hexToRgb(pal[i % 2]), s: rand(1.2, 2.6), g: 0.035 });
+      life: 0, max: rand(60, 100), c: hexToRgb(pal[i % 2]), s: rand(1.4, 2.8), g: 0.03 });
   }
   waves.push({ x, y, t0: performance.now(), c: hexToRgb(pal[0]), max: (small ? 160 : 260) * power });
-  if (sparks.length > 900) sparks.splice(0, sparks.length - 900);
+  if (sparks.length > 1400) sparks.splice(0, sparks.length - 1400);
 }
 addEventListener("pointerdown", (e) => { if (!paused) burst(e.clientX, e.clientY, 1.4); });
 
@@ -212,10 +212,10 @@ function draw(t, still = false) {
 
   if (!still) {
     // automatic fireworks + shooting stars
+    // continuous colourful pops: a new one every ~0.4-0.7s, so several are always on screen
     if (now > nextBurst) {
-      const a = findSpot(); burst(a.x, a.y, rand(0.8, 1.2));
-      if (Math.random() < 0.3) { const b = findSpot(); setTimeout(() => !paused && burst(b.x, b.y, rand(0.6, 0.9)), 250); }
-      nextBurst = now + rand(900, 1900);
+      const a = findSpot(); burst(a.x, a.y, rand(0.7, 1.15));
+      nextBurst = now + (small ? rand(650, 1000) : rand(380, 700));
     }
     if (now > nextComet) { spawnComet(); nextComet = now + rand(4000, 8000); }
 
