@@ -98,11 +98,17 @@ document.getElementById("copyEmail").addEventListener("click", async (e) => {
 
 document.getElementById("year").textContent = new Date().getFullYear();
 
-// ===== Background: aurora glow + living dot field (shimmer wave, cursor lens, click ripples) =====
+// ===== Background: aurora glow + neural network + fireworks bursts, shockwaves & shooting stars =====
 const canvas = document.getElementById("signal");
 const ctx = canvas.getContext("2d");
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-let W, H, dpr, GAP;
+let W, H, dpr, small, nodes = [];
+const sparks = [], waves = [], comets = [];
+const PALETTES = [
+  ["#6366f1", "#22d3ee"], ["#8b5cf6", "#ec4899"], ["#14b8a6", "#a3e635"],
+  ["#f59e0b", "#ef4444"], ["#3b82f6", "#a855f7"], ["#06b6d4", "#6366f1"],
+];
+const rand = (a, b) => a + Math.random() * (b - a);
 function hexToRgb(h) {
   h = h.replace("#", "");
   if (h.length === 3) h = h.split("").map((c) => c + c).join("");
@@ -111,29 +117,52 @@ function hexToRgb(h) {
 }
 function size() {
   dpr = Math.min(window.devicePixelRatio || 1, 2);
-  W = innerWidth; H = innerHeight;
-  GAP = W < 760 ? 24 : 30;
+  W = innerWidth; H = innerHeight; small = W < 760;
   canvas.width = W * dpr; canvas.height = H * dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const count = Math.round(Math.min(small ? 38 : 80, (W * H) / 17000));
+  nodes = Array.from({ length: count }, () => ({
+    x: rand(0, W), y: rand(0, H), bx: rand(-0.25, 0.25), by: rand(-0.25, 0.25),
+    vx: 0, vy: 0, r: rand(1.3, 2.8), ph: rand(0, 6.28),
+  }));
 }
 size();
 
-const mouse = { x: -9999, y: -9999, sx: -9999, sy: -9999, active: false };
+const mouse = { x: -9999, y: -9999, active: false };
+let trailTick = 0;
 addEventListener("pointermove", (e) => {
   if (e.pointerType !== "mouse") return;
-  mouse.x = e.clientX; mouse.y = e.clientY;
-  if (!mouse.active) { mouse.sx = mouse.x; mouse.sy = mouse.y; }
-  mouse.active = true;
+  mouse.x = e.clientX; mouse.y = e.clientY; mouse.active = true;
+  if (!paused && ++trailTick % 2 === 0) {
+    const pal = PALETTES[(trailTick / 2) % PALETTES.length | 0];
+    sparks.push({ x: mouse.x, y: mouse.y, px: mouse.x, py: mouse.y, vx: rand(-0.6, 0.6), vy: rand(-0.6, 0.6),
+      life: 0, max: rand(28, 45), c: hexToRgb(pal[Math.random() < 0.5 ? 0 : 1]), s: rand(1, 2), g: 0.01 });
+  }
 });
 document.documentElement.addEventListener("pointerleave", () => { mouse.active = false; });
 
-// Click / tap anywhere sends a ripple through the dots
-const ripples = [];
-addEventListener("pointerdown", (e) => {
-  if (paused) return;
-  ripples.push({ x: e.clientX, y: e.clientY, t0: performance.now() });
-  if (ripples.length > 5) ripples.shift();
-});
+// A burst: sparks flying out + a shockwave ring that pushes the network away
+function burst(x, y, power = 1) {
+  const pal = PALETTES[Math.floor(Math.random() * PALETTES.length)];
+  const n = Math.round((small ? 34 : 60) * power);
+  for (let i = 0; i < n; i++) {
+    const ang = (i / n) * Math.PI * 2 + rand(-0.15, 0.15);
+    const sp = rand(1.5, 5.5) * (0.7 + power * 0.4);
+    sparks.push({ x, y, px: x, py: y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp,
+      life: 0, max: rand(45, 80), c: hexToRgb(pal[i % 2]), s: rand(1.2, 2.6), g: 0.035 });
+  }
+  waves.push({ x, y, t0: performance.now(), c: hexToRgb(pal[0]), max: (small ? 160 : 260) * power });
+  if (sparks.length > 900) sparks.splice(0, sparks.length - 900);
+}
+addEventListener("pointerdown", (e) => { if (!paused) burst(e.clientX, e.clientY, 1.4); });
+
+let nextBurst = performance.now() + 1200, nextComet = performance.now() + 3000;
+function spawnComet() {
+  const fromLeft = Math.random() < 0.5;
+  const pal = PALETTES[Math.floor(Math.random() * PALETTES.length)];
+  comets.push({ x: fromLeft ? rand(-100, W * 0.4) : rand(W * 0.6, W + 100), y: rand(-80, H * 0.25),
+    vx: (fromLeft ? 1 : -1) * rand(7, 11), vy: rand(3, 5.5), life: 0, c: hexToRgb(pal[1]) });
+}
 
 const aurora = document.querySelector(".aurora");
 const spot = document.querySelector(".bg-spot");
@@ -143,7 +172,7 @@ let ax = 0, ay = 0, spotX = innerWidth * 0.7, spotY = innerHeight * 0.3;
 const motionBtn = document.getElementById("motionToggle");
 const savedMotion = localStorage.getItem("motion");
 let paused = savedMotion === "off" || (reduce && savedMotion !== "on");
-let raf = 0, lastT = 0;
+let raf = 0;
 function setPaused(p) {
   paused = p;
   root.classList.toggle("motion-paused", p);
@@ -151,68 +180,117 @@ function setPaused(p) {
   motionBtn.title = p ? "Play background animation" : "Pause background animation";
   motionBtn.setAttribute("aria-label", motionBtn.title);
   cancelAnimationFrame(raf);
-  if (p) draw(lastT, true); else raf = requestAnimationFrame(loop);
+  if (p) draw(performance.now(), true); else raf = requestAnimationFrame(loop);
 }
-motionBtn.addEventListener("click", () => {
+motionBtn.addEventListener("click", (e) => {
+  e.stopPropagation();
   setPaused(!paused);
   localStorage.setItem("motion", paused ? "off" : "on");
 });
 function loop(t) { draw(t); raf = requestAnimationFrame(loop); }
 
 function draw(t, still = false) {
-  lastT = t;
   nav.classList.toggle("scrolled", scrollY > 10);
   ctx.clearRect(0, 0, W, H);
   const css = getComputedStyle(root);
   const c1 = hexToRgb(css.getPropertyValue("--accent").trim());
   const c2 = hexToRgb(css.getPropertyValue("--accent-2").trim());
-  const ink = hexToRgb(css.getPropertyValue("--ink").trim());
   const dark = root.dataset.theme === "dark";
+  const now = performance.now();
+  const LINK = Math.min(150, W / 7);
 
   if (!still) {
-    mouse.sx += (mouse.x - mouse.sx) * 0.15;
-    mouse.sy += (mouse.y - mouse.sy) * 0.15;
-  }
-  const LENS = 150, now = performance.now();
-  const offY = -((scrollY * 0.2) % GAP);
-  const cx = W / 2, cy = H * 0.45, maxD = Math.hypot(cx, cy);
-  const base = dark ? 0.12 : 0.10;
+    // automatic fireworks + shooting stars
+    if (now > nextBurst) {
+      burst(rand(W * 0.06, W * 0.94), rand(H * 0.1, H * 0.9), rand(0.7, 1.1));
+      nextBurst = now + rand(1800, 3600);
+    }
+    if (now > nextComet) { spawnComet(); nextComet = now + rand(4000, 8000); }
 
-  for (let y = offY; y < H + GAP; y += GAP) {
-    for (let x = GAP / 2; x < W; x += GAP) {
-      // two slow, crossing shimmer waves
-      const w1 = Math.sin((x * 0.6 + y * 0.8) / 160 - t / 1800) * 0.5 + 0.5;
-      const w2 = Math.sin((x * -0.5 + y * 0.4) / 220 + t / 2600) * 0.5 + 0.5;
-      const glow = Math.pow(w1 * w2, 2);
-      // cursor lens
-      let lens = 0;
-      if (mouse.active && !still) {
-        const d = Math.hypot(x - mouse.sx, y - mouse.sy);
-        if (d < LENS) lens = Math.pow(1 - d / LENS, 2);
+    // shockwaves push the network outward
+    for (const w of waves) {
+      const age = (now - w.t0) / 900, R = age * w.max;
+      for (const p of nodes) {
+        const dx = p.x - w.x, dy = p.y - w.y, d = Math.hypot(dx, dy) || 1;
+        if (Math.abs(d - R) < 40 && age < 1) { p.vx += (dx / d) * 1.1; p.vy += (dy / d) * 1.1; }
       }
-      // click ripples
-      let rip = 0;
-      for (const r of ripples) {
-        const age = (now - r.t0) / 1000;
-        const d = Math.hypot(x - r.x, y - r.y);
-        rip += Math.exp(-Math.pow((d - age * 420) / 26, 2)) * Math.max(0, 1 - age / 1.8);
+    }
+    for (const p of nodes) {
+      if (mouse.active) {
+        const dx = p.x - mouse.x, dy = p.y - mouse.y, d = Math.hypot(dx, dy);
+        if (d < 120 && d > 1) { p.vx += (dx / d) * 0.25; p.vy += (dy / d) * 0.25; } // gently repelled by cursor
       }
-      if (rip > 1) rip = 1;
-      // soft vignette so the edges stay calm
-      const vig = 1 - Math.pow(Math.hypot(x - cx, y - cy) / maxD, 2) * 0.55;
-
-      const energy = Math.min(1, glow * 0.8 + lens + rip);
-      const m = x / W; // indigo on the left → teal on the right
-      const col = energy > 0.05
-        ? `${Math.round(c1[0] * (1 - m) + c2[0] * m)},${Math.round(c1[1] * (1 - m) + c2[1] * m)},${Math.round(c1[2] * (1 - m) + c2[2] * m)}`
-        : `${ink[0]},${ink[1]},${ink[2]}`;
-      const a = (base + energy * 0.55) * vig;
-      const rad = 1 + energy * 1.9 + lens * 1.2;
-      ctx.fillStyle = `rgba(${col},${a.toFixed(3)})`;
-      ctx.beginPath(); ctx.arc(x, y, rad, 0, 6.283); ctx.fill();
+      p.vx *= 0.94; p.vy *= 0.94;
+      p.x += p.bx + p.vx; p.y += p.by + p.vy;
+      if (p.x < -30) p.x = W + 30; if (p.x > W + 30) p.x = -30;
+      if (p.y < -30) p.y = H + 30; if (p.y > H + 30) p.y = -30;
     }
   }
-  for (let i = ripples.length - 1; i >= 0; i--) if (now - ripples[i].t0 > 1800) ripples.splice(i, 1);
+
+  // network lines
+  ctx.lineWidth = 1;
+  for (let i = 0; i < nodes.length; i++) {
+    const a = nodes[i];
+    for (let j = i + 1; j < nodes.length; j++) {
+      const b = nodes[j], d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (d < LINK) {
+        const o = (1 - d / LINK) * (dark ? 0.35 : 0.3);
+        const g = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
+        g.addColorStop(0, `rgba(${c1},${o})`); g.addColorStop(1, `rgba(${c2},${o})`);
+        ctx.strokeStyle = g;
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      }
+    }
+  }
+  nodes.forEach((p, i) => {
+    const pulse = 0.6 + 0.4 * Math.sin(t / 1300 + p.ph);
+    ctx.fillStyle = `rgba(${i % 2 ? c1 : c2},${0.35 + pulse * 0.4})`;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (0.8 + pulse * 0.4), 0, 6.283); ctx.fill();
+  });
+
+  if (dark) ctx.globalCompositeOperation = "lighter";
+
+  // shockwave rings
+  for (let i = waves.length - 1; i >= 0; i--) {
+    const w = waves[i], age = (now - w.t0) / 900;
+    if (age >= 1) { waves.splice(i, 1); continue; }
+    const R = age * w.max, o = (1 - age) * (dark ? 0.5 : 0.35);
+    ctx.strokeStyle = `rgba(${w.c},${o})`; ctx.lineWidth = 2.5 * (1 - age) + 0.5;
+    ctx.beginPath(); ctx.arc(w.x, w.y, R, 0, 6.283); ctx.stroke();
+    const flash = ctx.createRadialGradient(w.x, w.y, 0, w.x, w.y, R * 0.6 + 1);
+    flash.addColorStop(0, `rgba(${w.c},${o * 0.5})`); flash.addColorStop(1, `rgba(${w.c},0)`);
+    ctx.fillStyle = flash; ctx.beginPath(); ctx.arc(w.x, w.y, R * 0.6 + 1, 0, 6.283); ctx.fill();
+  }
+
+  // sparks (drawn as short streaks so they look like they're flying)
+  ctx.lineCap = "round";
+  for (let i = sparks.length - 1; i >= 0; i--) {
+    const s = sparks[i];
+    if (!still) {
+      s.px = s.x; s.py = s.y;
+      s.vx *= 0.97; s.vy = s.vy * 0.97 + s.g;
+      s.x += s.vx; s.y += s.vy; s.life++;
+    }
+    if (s.life > s.max) { sparks.splice(i, 1); continue; }
+    const o = Math.pow(1 - s.life / s.max, 1.3) * (dark ? 0.95 : 0.8);
+    ctx.strokeStyle = `rgba(${s.c},${o})`; ctx.lineWidth = s.s;
+    ctx.beginPath(); ctx.moveTo(s.px - s.vx * 2, s.py - s.vy * 2); ctx.lineTo(s.x, s.y); ctx.stroke();
+  }
+
+  // shooting stars
+  for (let i = comets.length - 1; i >= 0; i--) {
+    const c = comets[i];
+    if (!still) { c.x += c.vx; c.y += c.vy; c.life++; }
+    if (c.life > 160 || c.y > H + 100 || c.x < -200 || c.x > W + 200) { comets.splice(i, 1); continue; }
+    const tx = c.x - c.vx * 14, ty = c.y - c.vy * 14;
+    const g = ctx.createLinearGradient(tx, ty, c.x, c.y);
+    g.addColorStop(0, `rgba(${c.c},0)`); g.addColorStop(1, `rgba(${c.c},${dark ? 0.9 : 0.7})`);
+    ctx.strokeStyle = g; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(c.x, c.y); ctx.stroke();
+    ctx.fillStyle = `rgba(${c.c},${dark ? 1 : 0.85})`;
+    ctx.beginPath(); ctx.arc(c.x, c.y, 2.4, 0, 6.283); ctx.fill();
+  }
+  ctx.globalCompositeOperation = "source-over";
 
   if (!still) {
     // aurora parallax + soft cursor glow
@@ -228,9 +306,9 @@ function draw(t, still = false) {
   }
 }
 // keep the still frame in sync while paused
-addEventListener("resize", () => { size(); if (paused) draw(lastT, true); });
-addEventListener("scroll", () => { if (paused) draw(lastT, true); }, { passive: true });
-document.getElementById("themeToggle").addEventListener("click", () => { if (paused) setTimeout(() => draw(lastT, true), 0); });
+addEventListener("resize", () => { size(); if (paused) draw(performance.now(), true); });
+document.getElementById("themeToggle").addEventListener("click", () => { if (paused) setTimeout(() => draw(performance.now(), true), 0); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { nextBurst = performance.now() + 800; } });
 setPaused(paused);
 
 // ===== Interactive cursor, card spotlight, magnetic buttons (mouse devices only) =====
