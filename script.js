@@ -98,11 +98,11 @@ document.getElementById("copyEmail").addEventListener("click", async (e) => {
 
 document.getElementById("year").textContent = new Date().getFullYear();
 
-// ===== Background: soft aurora glow + calm neural-network particles =====
+// ===== Background: aurora glow + living dot field (shimmer wave, cursor lens, click ripples) =====
 const canvas = document.getElementById("signal");
 const ctx = canvas.getContext("2d");
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-let W, H, dpr, pts = [];
+let W, H, dpr, GAP;
 function hexToRgb(h) {
   h = h.replace("#", "");
   if (h.length === 3) h = h.split("").map((c) => c + c).join("");
@@ -112,96 +112,126 @@ function hexToRgb(h) {
 function size() {
   dpr = Math.min(window.devicePixelRatio || 1, 2);
   W = innerWidth; H = innerHeight;
+  GAP = W < 760 ? 24 : 30;
   canvas.width = W * dpr; canvas.height = H * dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const count = Math.round(Math.min(70, (W * H) / 22000));
-  pts = Array.from({ length: count }, () => ({
-    x: Math.random() * W, y: Math.random() * H,
-    vx: (Math.random() - 0.5) * 0.25, vy: (Math.random() - 0.5) * 0.25,
-    r: 1.2 + Math.random() * 1.8, ph: Math.random() * Math.PI * 2,
-  }));
 }
 size();
-addEventListener("resize", size);
 
-const mouse = { x: -9999, y: -9999, active: false };
+const mouse = { x: -9999, y: -9999, sx: -9999, sy: -9999, active: false };
 addEventListener("pointermove", (e) => {
   if (e.pointerType !== "mouse") return;
-  mouse.x = e.clientX; mouse.y = e.clientY; mouse.active = true;
+  mouse.x = e.clientX; mouse.y = e.clientY;
+  if (!mouse.active) { mouse.sx = mouse.x; mouse.sy = mouse.y; }
+  mouse.active = true;
 });
 document.documentElement.addEventListener("pointerleave", () => { mouse.active = false; });
 
-// Aurora blobs drift with scroll + mouse (parallax)
-const aurora = document.querySelector(".aurora");
-let lastY = scrollY, drift = 0;
-addEventListener("scroll", () => { drift += (scrollY - lastY) * 0.4; lastY = scrollY; }, { passive: true });
-let ax = 0, ay = 0;
-const grid = document.querySelector(".bg-grid"), spot = document.querySelector(".bg-spot");
-let sx = innerWidth * 0.7, sy = innerHeight * 0.3;
+// Click / tap anywhere sends a ripple through the dots
+const ripples = [];
+addEventListener("pointerdown", (e) => {
+  if (paused) return;
+  ripples.push({ x: e.clientX, y: e.clientY, t0: performance.now() });
+  if (ripples.length > 5) ripples.shift();
+});
 
-function draw(t) {
+const aurora = document.querySelector(".aurora");
+const spot = document.querySelector(".bg-spot");
+let ax = 0, ay = 0, spotX = innerWidth * 0.7, spotY = innerHeight * 0.3;
+
+// ===== Pause / play background motion (remembered) =====
+const motionBtn = document.getElementById("motionToggle");
+const savedMotion = localStorage.getItem("motion");
+let paused = savedMotion === "off" || (reduce && savedMotion !== "on");
+let raf = 0, lastT = 0;
+function setPaused(p) {
+  paused = p;
+  root.classList.toggle("motion-paused", p);
+  motionBtn.setAttribute("aria-pressed", String(p));
+  motionBtn.title = p ? "Play background animation" : "Pause background animation";
+  motionBtn.setAttribute("aria-label", motionBtn.title);
+  cancelAnimationFrame(raf);
+  if (p) draw(lastT, true); else raf = requestAnimationFrame(loop);
+}
+motionBtn.addEventListener("click", () => {
+  setPaused(!paused);
+  localStorage.setItem("motion", paused ? "off" : "on");
+});
+function loop(t) { draw(t); raf = requestAnimationFrame(loop); }
+
+function draw(t, still = false) {
+  lastT = t;
+  nav.classList.toggle("scrolled", scrollY > 10);
   ctx.clearRect(0, 0, W, H);
   const css = getComputedStyle(root);
   const c1 = hexToRgb(css.getPropertyValue("--accent").trim());
   const c2 = hexToRgb(css.getPropertyValue("--accent-2").trim());
-  const LINK = Math.min(150, W / 7), MR = 180;
+  const ink = hexToRgb(css.getPropertyValue("--ink").trim());
+  const dark = root.dataset.theme === "dark";
 
-  // scrolling gives the particles a gentle upward drift
-  drift *= 0.9;
-  for (const p of pts) {
-    p.x += p.vx; p.y += p.vy - drift * 0.02;
-    if (mouse.active) { // soft attraction toward the cursor
-      const dx = mouse.x - p.x, dy = mouse.y - p.y, d = Math.hypot(dx, dy);
-      if (d < MR && d > 1) { p.x += (dx / d) * 0.35; p.y += (dy / d) * 0.35; }
-    }
-    if (p.x < -20) p.x = W + 20; if (p.x > W + 20) p.x = -20;
-    if (p.y < -20) p.y = H + 20; if (p.y > H + 20) p.y = -20;
+  if (!still) {
+    mouse.sx += (mouse.x - mouse.sx) * 0.15;
+    mouse.sy += (mouse.y - mouse.sy) * 0.15;
   }
-  // connecting lines
-  for (let i = 0; i < pts.length; i++) {
-    for (let j = i + 1; j < pts.length; j++) {
-      const a = pts[i], b = pts[j], d = Math.hypot(a.x - b.x, a.y - b.y);
-      if (d < LINK) {
-        const g = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
-        const o = (1 - d / LINK) * 0.35;
-        g.addColorStop(0, `rgba(${c1},${o})`); g.addColorStop(1, `rgba(${c2},${o})`);
-        ctx.strokeStyle = g; ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+  const LENS = 150, now = performance.now();
+  const offY = -((scrollY * 0.2) % GAP);
+  const cx = W / 2, cy = H * 0.45, maxD = Math.hypot(cx, cy);
+  const base = dark ? 0.12 : 0.10;
+
+  for (let y = offY; y < H + GAP; y += GAP) {
+    for (let x = GAP / 2; x < W; x += GAP) {
+      // two slow, crossing shimmer waves
+      const w1 = Math.sin((x * 0.6 + y * 0.8) / 160 - t / 1800) * 0.5 + 0.5;
+      const w2 = Math.sin((x * -0.5 + y * 0.4) / 220 + t / 2600) * 0.5 + 0.5;
+      const glow = Math.pow(w1 * w2, 2);
+      // cursor lens
+      let lens = 0;
+      if (mouse.active && !still) {
+        const d = Math.hypot(x - mouse.sx, y - mouse.sy);
+        if (d < LENS) lens = Math.pow(1 - d / LENS, 2);
       }
-    }
-    if (mouse.active) {
-      const p = pts[i], d = Math.hypot(p.x - mouse.x, p.y - mouse.y);
-      if (d < MR) {
-        ctx.strokeStyle = `rgba(${c1},${(1 - d / MR) * 0.5})`;
-        ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(mouse.x, mouse.y); ctx.stroke();
+      // click ripples
+      let rip = 0;
+      for (const r of ripples) {
+        const age = (now - r.t0) / 1000;
+        const d = Math.hypot(x - r.x, y - r.y);
+        rip += Math.exp(-Math.pow((d - age * 420) / 26, 2)) * Math.max(0, 1 - age / 1.8);
       }
+      if (rip > 1) rip = 1;
+      // soft vignette so the edges stay calm
+      const vig = 1 - Math.pow(Math.hypot(x - cx, y - cy) / maxD, 2) * 0.55;
+
+      const energy = Math.min(1, glow * 0.8 + lens + rip);
+      const m = x / W; // indigo on the left → teal on the right
+      const col = energy > 0.05
+        ? `${Math.round(c1[0] * (1 - m) + c2[0] * m)},${Math.round(c1[1] * (1 - m) + c2[1] * m)},${Math.round(c1[2] * (1 - m) + c2[2] * m)}`
+        : `${ink[0]},${ink[1]},${ink[2]}`;
+      const a = (base + energy * 0.55) * vig;
+      const rad = 1 + energy * 1.9 + lens * 1.2;
+      ctx.fillStyle = `rgba(${col},${a.toFixed(3)})`;
+      ctx.beginPath(); ctx.arc(x, y, rad, 0, 6.283); ctx.fill();
     }
   }
-  // glowing dots that softly "breathe"
-  pts.forEach((p, i) => {
-    const pulse = 0.6 + 0.4 * Math.sin(t / 1400 + p.ph);
-    ctx.fillStyle = `rgba(${i % 2 ? c1 : c2},${0.35 + pulse * 0.4})`;
-    ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (0.8 + pulse * 0.4), 0, Math.PI * 2); ctx.fill();
-  });
+  for (let i = ripples.length - 1; i >= 0; i--) if (now - ripples[i].t0 > 1800) ripples.splice(i, 1);
 
-  // aurora parallax
-  const tx = mouse.active ? (mouse.x / W - 0.5) * 40 : 0;
-  const ty = (mouse.active ? (mouse.y / H - 0.5) * 40 : 0) - Math.sin(scrollY / 900) * 60;
-  ax += (tx - ax) * 0.04; ay += (ty - ay) * 0.04;
-  if (aurora) aurora.style.transform = `translate3d(${ax}px, ${ay}px, 0)`;
-
-  nav.classList.toggle("scrolled", scrollY > 10);
-  // dot grid parallax + soft cursor glow
-  if (grid) grid.style.backgroundPosition = `0 ${-(scrollY * 0.15) % 28}px`;
-  if (spot) {
-    sx += ((mouse.active ? mouse.x : W * 0.7) - sx) * 0.08;
-    sy += ((mouse.active ? mouse.y : H * 0.3) - sy) * 0.08;
-    spot.style.transform = `translate3d(${sx - 350}px, ${sy - 350}px, 0)`;
+  if (!still) {
+    // aurora parallax + soft cursor glow
+    const tx = mouse.active ? (mouse.x / W - 0.5) * 40 : 0;
+    const ty = (mouse.active ? (mouse.y / H - 0.5) * 40 : 0) - Math.sin(scrollY / 900) * 60;
+    ax += (tx - ax) * 0.04; ay += (ty - ay) * 0.04;
+    if (aurora) aurora.style.transform = `translate3d(${ax}px, ${ay}px, 0)`;
+    if (spot) {
+      spotX += ((mouse.active ? mouse.x : W * 0.7) - spotX) * 0.08;
+      spotY += ((mouse.active ? mouse.y : H * 0.3) - spotY) * 0.08;
+      spot.style.transform = `translate3d(${spotX - 350}px, ${spotY - 350}px, 0)`;
+    }
   }
-
-  if (!reduce) requestAnimationFrame(draw);
 }
-requestAnimationFrame(draw);
+// keep the still frame in sync while paused
+addEventListener("resize", () => { size(); if (paused) draw(lastT, true); });
+addEventListener("scroll", () => { if (paused) draw(lastT, true); }, { passive: true });
+document.getElementById("themeToggle").addEventListener("click", () => { if (paused) setTimeout(() => draw(lastT, true), 0); });
+setPaused(paused);
 
 // ===== Interactive cursor, card spotlight, magnetic buttons (mouse devices only) =====
 const finePointer = matchMedia("(hover: hover) and (pointer: fine)").matches;

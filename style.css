@@ -418,3 +418,13 @@ main, .footer { position: relative; z-index: 1; }
   background: radial-gradient(circle, color-mix(in srgb, var(--accent) 13%, transparent), transparent 65%);
 }
 @media (max-width: 760px) { .bg-spot { display: none; } .bg-grid { background-size: 22px 22px; } }
+
+/* ---------- Pause / play background motion ---------- */
+.i-play { display: none; }
+.motion-paused .i-play { display: block; }
+.motion-paused .i-pause { display: none; }
+#motionToggle .i-play path { fill: currentColor; stroke-linejoin: round; }
+#motionToggle .i-pause path { stroke-width: 2.6; }
+.motion-paused .aurora span { animation-play-state: paused; }
+.motion-paused .dot { animation: none; }
+.motion-paused #motionToggle { border-color: var(--accent); color: var(--accent); }
