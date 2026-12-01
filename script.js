@@ -180,9 +180,16 @@ addEventListener("pointerdown", (e) => {
   burst(e.clientX, e.clientY, 1.35);
 });
 
-const mouse = { x: 0, y: 0, active: false };
+const mouse = { x: 0, y: 0, active: false, vx: 0, vy: 0, lt: 0, px: 0, py: 0 };
 addEventListener("pointermove", (e) => {
-  if (e.pointerType !== "mouse") return;
+  const now = performance.now();
+  // cursor velocity (pixels per second), smoothed
+  if (mouse.lt && now - mouse.lt < 100) {
+    const dt = Math.max((now - mouse.lt) / 1000, 0.004);
+    mouse.vx = mouse.vx * 0.5 + ((e.clientX - mouse.px) / dt) * 0.5;
+    mouse.vy = mouse.vy * 0.5 + ((e.clientY - mouse.py) / dt) * 0.5;
+  }
+  mouse.lt = now; mouse.px = e.clientX; mouse.py = e.clientY;
   mouse.x = e.clientX; mouse.y = e.clientY; mouse.active = true;
 });
 document.documentElement.addEventListener("pointerleave", () => { mouse.active = false; });
@@ -240,10 +247,25 @@ function loop(t) {
 
 function update(dt) {
   const drag = Math.pow(0.28, dt);   // sparks slow down smoothly
+  // cursor "wind": clamp speed so very fast flicks stay pretty
+  const sp = Math.hypot(mouse.vx, mouse.vy), lim = 2500;
+  const mvx = sp > lim ? (mouse.vx / sp) * lim : mouse.vx, mvy = sp > lim ? (mouse.vy / sp) * lim : mouse.vy;
+  const R = small ? 160 : 230;
   for (const s of sparks) {
     s.vx *= drag; s.vy = s.vy * drag + 38 * dt; // gentle gravity
-    s.x += s.vx * dt; s.y += s.vy * dt;
+    // sparks near the cursor get swept along the way the cursor moves
+    const dx = s.x - mouse.x, dy = s.y - mouse.y, d2 = dx * dx + dy * dy;
+    if (d2 < R * R) {
+      const f = Math.pow(1 - Math.sqrt(d2) / R, 2);
+      s.vx += mvx * f * 4 * dt; s.vy += mvy * f * 4 * dt;
+    }
+    // every pop drifts a little with the cursor
+    s.x += (s.vx + mvx * 0.05) * dt; s.y += (s.vy + mvy * 0.05) * dt;
   }
+  for (const w of waves) { w.x += mvx * 0.05 * dt; w.y += mvy * 0.05 * dt; }
+  // the cursor's push fades out quickly once it stops moving
+  const decay = Math.pow(0.004, dt);
+  mouse.vx *= decay; mouse.vy *= decay;
   nav.classList.toggle("scrolled", scrollY > 10);
   if (spot) {
     spotX += ((mouse.active ? mouse.x : W * 0.7) - spotX) * 0.08;
